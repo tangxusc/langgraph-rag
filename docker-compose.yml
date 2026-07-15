@@ -1,0 +1,34 @@
+# RAG 系统本地编排:api + infinity(embed+rerank) + qdrant
+# 说明:infinity 固定 0.0.75(最后一个带 arm64 的主标签,适配 Apple Silicon)
+services:
+  qdrant:
+    image: qdrant/qdrant:latest
+    ports:
+      - "6333:6333"   # HTTP/REST
+      - "6334:6334"   # gRPC
+    volumes:
+      - qdrant_data:/qdrant/storage
+
+  infinity:
+    image: michaelf34/infinity:0.0.75
+    # 仅加载 reranker。嵌入(bge-m3 dense+sparse)已改为 API 进程内 FlagEmbedding
+    # 完成(infinity 0.0.75 不暴露 bge-m3 稀疏向量,见设计修订)。
+    # 模型由宿主机 curl 预下载后离线挂载(见 scripts/download_models.sh)。
+    # batch-size 调小到 8:CPU 上 infinity 启动 warmup 基准按 batch_size 跑推理,
+    # 默认 32 会导致启动 10+ 分钟;rerank 每次仅排 ~20 个候选,8 足够且启动快得多。
+    command: >
+      v2
+      --model-id /models/BAAI/bge-reranker-v2-m3
+      --batch-size 8
+      --port 7997
+    environment:
+      HF_HUB_OFFLINE: "1"          # 禁止联网,纯本地加载
+      TRANSFORMERS_OFFLINE: "1"
+    ports:
+      - "7997:7997"
+    volumes:
+      - ./models:/models:ro        # 挂载宿主机预下载的模型(只读)
+
+volumes:
+  qdrant_data:
+  hf_cache:
